@@ -1,0 +1,6 @@
+{
+  "name": "Skylem",
+  "description": "Soft neumorphic file manager and ultra-fast windowed reader for multi-megabyte code, log, and text files with syntax highlighting and connected drive access.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
