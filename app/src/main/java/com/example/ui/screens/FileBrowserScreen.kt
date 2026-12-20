@@ -100,6 +100,7 @@ import com.example.ui.theme.SkySurfaceRaised
 import com.example.data.BrowserSettings
 import com.example.data.DeleteProgress
 import com.example.data.FolderDeleteStats
+import com.example.data.FolderInfoStats
 import com.example.data.formatFolderItemsLabel
 import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.StatusWarningSoft
@@ -114,6 +115,7 @@ fun FileBrowserScreen(
     activeHashValue: String?,
     deletePreviewStats: FolderDeleteStats?,
     deleteProgress: DeleteProgress?,
+    folderInfoStats: FolderInfoStats?,
     isBookmarked: (String) -> Boolean,
     onNavigateUp: () -> Boolean,
     onOpenVolume: (StorageVolumeInfo) -> Unit,
@@ -135,6 +137,8 @@ fun FileBrowserScreen(
     onToggleBookmark: (FileEntry) -> Unit,
     onComputeHash: (FileEntry) -> Unit,
     onClearHash: () -> Unit,
+    onLoadFolderInfo: (FileEntry) -> Unit,
+    onClearFolderInfo: () -> Unit,
     onPickAnyFile: () -> Unit,
     onLinkFolder: () -> Unit,
     onRequestAllFilesAccess: () -> Unit,
@@ -149,6 +153,7 @@ fun FileBrowserScreen(
     var renameTarget by remember { mutableStateOf<FileEntry?>(null) }
     var deleteTarget by remember { mutableStateOf<FileEntry?>(null) }
     var propsTarget by remember { mutableStateOf<FileEntry?>(null) }
+    var folderInfoTarget by remember { mutableStateOf<FileEntry?>(null) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var showCreateFile by remember { mutableStateOf(false) }
     var showSortSheet by remember { mutableStateOf(false) }
@@ -536,6 +541,10 @@ fun FileBrowserScreen(
             onOpenExternal = {
                 openEntryExternally(context, entry).onFailure { onMessage("No external app found") }
             },
+            onGetInfo = {
+                onLoadFolderInfo(entry)
+                folderInfoTarget = entry
+            },
             onProperties = {
                 onClearHash()
                 propsTarget = entry
@@ -591,6 +600,22 @@ fun FileBrowserScreen(
                 onMessage("Path copied")
             },
             onDismiss = { propsTarget = null; onClearHash() },
+        )
+    }
+
+    folderInfoTarget?.let { entry ->
+        FolderInfoDialog(
+            entry = entry,
+            stats = folderInfoStats,
+            onRefresh = { onLoadFolderInfo(entry) },
+            onCopyPath = { path ->
+                clipboardManager.setText(AnnotatedString(path))
+                onMessage("Path copied")
+            },
+            onDismiss = {
+                folderInfoTarget = null
+                onClearFolderInfo()
+            },
         )
     }
 

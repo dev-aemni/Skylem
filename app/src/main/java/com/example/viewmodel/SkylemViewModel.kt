@@ -24,6 +24,7 @@ import com.example.data.ClipboardMode
 import com.example.data.DeleteProgress
 import com.example.data.FileEntry
 import com.example.data.FolderDeleteStats
+import com.example.data.FolderInfoStats
 import com.example.data.PreferencesRepository
 import com.example.data.ReaderSettings
 import com.example.data.RecentFileEntry
@@ -98,6 +99,7 @@ data class SkylemUiState(
     val activeHashResult: String? = null,
     val deletePreviewStats: FolderDeleteStats? = null,
     val deleteProgress: DeleteProgress? = null,
+    val folderInfoStats: FolderInfoStats? = null,
 )
 
 class SkylemViewModel(application: Application) : AndroidViewModel(application) {
@@ -115,6 +117,7 @@ class SkylemViewModel(application: Application) : AndroidViewModel(application) 
     private var indexJob: Job? = null
     private var searchJob: Job? = null
     private var windowJob: Job? = null
+    private var folderInfoJob: Job? = null
 
     private val historyStack = ArrayDeque<BreadcrumbSegment>()
 
@@ -613,6 +616,23 @@ class SkylemViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(isComputingHash = false, activeHashResult = null) }
     }
 
+    fun loadFolderInfo(entry: FileEntry) {
+        folderInfoJob?.cancel()
+        _uiState.update { it.copy(folderInfoStats = FolderInfoStats(isCalculating = true)) }
+        folderInfoJob = viewModelScope.launch {
+            val finalStats = storageHelper.scanFolderInfo(entry) { progress ->
+                _uiState.update { it.copy(folderInfoStats = progress) }
+            }
+            _uiState.update { it.copy(folderInfoStats = finalStats) }
+        }
+    }
+
+    fun clearFolderInfo() {
+        folderInfoJob?.cancel()
+        folderInfoJob = null
+        _uiState.update { it.copy(folderInfoStats = null) }
+    }
+
     // ---- SAF Tree & External File Intake ----
 
     fun onSafTreeLinked(uri: Uri) {
@@ -1064,6 +1084,7 @@ class SkylemViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        folderInfoJob?.cancel()
         readerEngine.close()
         super.onCleared()
     }

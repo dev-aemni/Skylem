@@ -178,4 +178,48 @@ class SkylemCoreTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `folder get info reports exact recursive counts hidden breakdown and GB_00 size`() = runBlocking {
+        assertEquals("0.00 GB", com.example.core.FormatUtils.formatGigabytes(0L))
+        assertEquals("0.00 GB", com.example.core.FormatUtils.formatGigabytes(1024L * 1024L))
+        assertEquals("1.50 GB", com.example.core.FormatUtils.formatGigabytes((1.5 * 1024.0 * 1024.0 * 1024.0).toLong()))
+
+        val context = RuntimeEnvironment.getApplication()
+        val helper = com.example.data.StorageManagerHelper(context)
+        val root = File.createTempFile("skylem_info_root_", "", context.cacheDir).apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            val docs = File(root, "Docs").apply { mkdirs() }
+            val deep = File(docs, "Deep").apply { mkdirs() }
+            val hiddenDir = File(root, ".cache").apply { mkdirs() }
+
+            File(root, "one.txt").writeText("1234567890")       // 10 B
+            File(root, ".env").writeText("12345")             // 5 B (hidden)
+            File(docs, "two.kt").writeText("12345678")        // 8 B
+            File(deep, "three.json").writeText("1234")        // 4 B
+            File(hiddenDir, "four.bin").writeText("123")      // 3 B
+
+            val parentEntries = helper.listLocalDirectory(root.parentFile!!.absolutePath).getOrThrow()
+            val rootEntry = parentEntries.first { it.name == root.name }
+
+            var sawProgress = false
+            val info = helper.scanFolderInfo(rootEntry) { sawProgress = true }
+            assertTrue("Expected progress emission", sawProgress)
+            assertFalse("Expected finished scanning", info.isCalculating)
+            assertEquals(5L, info.totalFiles)
+            assertEquals(3L, info.totalFolders) // Docs, Deep, .cache
+            assertEquals(2, info.directFiles)   // one.txt, .env
+            assertEquals(2, info.directFolders) // Docs, .cache
+            assertEquals(1L, info.hiddenFiles)  // .env
+            assertEquals(1L, info.hiddenFolders)// .cache
+            assertEquals(30L, info.totalBytes)
+            assertEquals(8L, info.totalItems)
+            assertEquals("0.00 GB", com.example.core.FormatUtils.formatGigabytes(info.totalBytes))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

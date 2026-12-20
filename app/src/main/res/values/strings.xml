@@ -31,6 +31,7 @@
     <string name="move">Move</string>
     <string name="delete">Delete</string>
     <string name="share">Share</string>
+    <string name="get_info">Get Info</string>
     <string name="properties">Properties</string>
     <string name="paste_here">Paste here</string>
     <string name="cancel">Cancel</string>

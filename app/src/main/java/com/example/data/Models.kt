@@ -81,6 +81,19 @@ data class FolderDeleteStats(
     val totalFoldersIncludingRoot: Int get() = subFolderCount + 1
 }
 
+data class FolderInfoStats(
+    val isCalculating: Boolean = false,
+    val totalFiles: Long = 0L,
+    val totalFolders: Long = 0L,
+    val hiddenFiles: Long = 0L,
+    val hiddenFolders: Long = 0L,
+    val directFiles: Int = 0,
+    val directFolders: Int = 0,
+    val totalBytes: Long = 0L,
+) {
+    val totalItems: Long get() = totalFiles + totalFolders
+}
+
 data class DeleteProgress(
     val targetName: String,
     val isDirectory: Boolean,

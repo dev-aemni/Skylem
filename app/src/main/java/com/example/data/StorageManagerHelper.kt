@@ -10,11 +10,13 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.example.core.FormatUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
+import kotlin.coroutines.coroutineContext
 
 class StorageManagerHelper(private val context: Context) {
 
@@ -561,6 +563,172 @@ class StorageManagerHelper(private val context: Context) {
             }
         }
         FolderDeleteStats(false, subFolders, files, totalBytes)
+    }
+
+    /**
+     * Exact recursive folder inspection with live progress callbacks, hidden item breakdown,
+     * direct child counts, and canonical-path cycle protection against symlink loops.
+     */
+    suspend fun scanFolderInfo(
+        entry: FileEntry,
+        onProgress: (FolderInfoStats) -> Unit = {},
+    ): FolderInfoStats = withContext(Dispatchers.IO) {
+        if (!entry.isDirectory) {
+            val isHidden = entry.name.startsWith(".")
+            val single = FolderInfoStats(
+                isCalculating = false,
+                totalFiles = 1L,
+                totalFolders = 0L,
+                hiddenFiles = if (isHidden) 1L else 0L,
+                hiddenFolders = 0L,
+                directFiles = 1,
+                directFolders = 0,
+                totalBytes = entry.sizeBytes.coerceAtLeast(0L),
+            )
+            onProgress(single)
+            return@withContext single
+        }
+
+        var totalFiles = 0L
+        var totalFolders = 0L
+        var hiddenFiles = 0L
+        var hiddenFolders = 0L
+        var directFiles = 0
+        var directFolders = 0
+        var totalBytes = 0L
+        var lastEmit = 0L
+
+        fun emit(calculating: Boolean, force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            if (force || now - lastEmit >= 65L) {
+                lastEmit = now
+                onProgress(
+                    FolderInfoStats(
+                        isCalculating = calculating,
+                        totalFiles = totalFiles,
+                        totalFolders = totalFolders,
+                        hiddenFiles = hiddenFiles,
+                        hiddenFolders = hiddenFolders,
+                        directFiles = directFiles,
+                        directFolders = directFolders,
+                        totalBytes = totalBytes,
+                    ),
+                )
+            }
+        }
+
+        emit(calculating = true, force = true)
+
+        if (entry.isSafUri && entry.parentTreeUri != null) {
+            val treeUri = Uri.parse(entry.parentTreeUri)
+            val rootDocId = entry.documentId ?: runCatching {
+                DocumentsContract.getTreeDocumentId(treeUri)
+            }.getOrNull()
+            if (rootDocId != null) {
+                val visited = HashSet<String>()
+                val stack = ArrayDeque<Pair<String, Boolean>>()
+                visited.add(rootDocId)
+                stack.addLast(rootDocId to true)
+                val projection = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                )
+                while (stack.isNotEmpty()) {
+                    coroutineContext.ensureActive()
+                    val (docId, isRoot) = stack.removeLast()
+                    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+                    runCatching {
+                        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+                            val idIdx = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                            val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                            val mimeIdx = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                            val sizeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                            while (c.moveToNext()) {
+                                coroutineContext.ensureActive()
+                                val cid = c.getString(idIdx)
+                                val name = if (nameIdx >= 0 && !c.isNull(nameIdx)) c.getString(nameIdx) else ""
+                                val hidden = name.startsWith(".")
+                                val isDir = c.getString(mimeIdx) == DocumentsContract.Document.MIME_TYPE_DIR
+                                if (isDir) {
+                                    if (visited.add(cid)) {
+                                        totalFolders++
+                                        if (hidden) hiddenFolders++
+                                        if (isRoot) directFolders++
+                                        stack.addLast(cid to false)
+                                    }
+                                } else {
+                                    totalFiles++
+                                    if (hidden) hiddenFiles++
+                                    if (isRoot) directFiles++
+                                    if (sizeIdx >= 0 && !c.isNull(sizeIdx)) {
+                                        totalBytes += c.getLong(sizeIdx).coerceAtLeast(0L)
+                                    }
+                                }
+                                emit(calculating = true)
+                            }
+                        }
+                    }
+                }
+            }
+            val result = FolderInfoStats(
+                isCalculating = false,
+                totalFiles = totalFiles,
+                totalFolders = totalFolders,
+                hiddenFiles = hiddenFiles,
+                hiddenFolders = hiddenFolders,
+                directFiles = directFiles,
+                directFolders = directFolders,
+                totalBytes = totalBytes,
+            )
+            onProgress(result)
+            return@withContext result
+        }
+
+        val root = File(entry.pathOrUri)
+        val visited = HashSet<String>()
+        val stack = ArrayDeque<Pair<File, Boolean>>()
+        runCatching { visited.add(root.canonicalPath) }.onFailure { visited.add(root.absolutePath) }
+        stack.addLast(root to true)
+
+        while (stack.isNotEmpty()) {
+            coroutineContext.ensureActive()
+            val (dir, isRoot) = stack.removeLast()
+            val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+            for (child in children) {
+                coroutineContext.ensureActive()
+                val hidden = child.name.startsWith(".")
+                if (child.isDirectory) {
+                    val canon = runCatching { child.canonicalPath }.getOrNull() ?: child.absolutePath
+                    if (visited.add(canon)) {
+                        totalFolders++
+                        if (hidden) hiddenFolders++
+                        if (isRoot) directFolders++
+                        stack.addLast(child to false)
+                    }
+                } else {
+                    totalFiles++
+                    if (hidden) hiddenFiles++
+                    if (isRoot) directFiles++
+                    totalBytes += child.length().coerceAtLeast(0L)
+                }
+                emit(calculating = true)
+            }
+        }
+
+        val finalStats = FolderInfoStats(
+            isCalculating = false,
+            totalFiles = totalFiles,
+            totalFolders = totalFolders,
+            hiddenFiles = hiddenFiles,
+            hiddenFolders = hiddenFolders,
+            directFiles = directFiles,
+            directFolders = directFolders,
+            totalBytes = totalBytes,
+        )
+        onProgress(finalStats)
+        finalStats
     }
 
     /**

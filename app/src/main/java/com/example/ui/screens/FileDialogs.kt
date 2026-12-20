@@ -32,7 +32,10 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -70,9 +73,11 @@ import com.example.core.SearchHit
 import com.example.data.DeleteProgress
 import com.example.data.FileEntry
 import com.example.data.FolderDeleteStats
+import com.example.data.FolderInfoStats
 import com.example.data.SortConfig
 import com.example.data.SortField
 import com.example.ui.components.FileTypeBadge
+import com.example.ui.components.NeuIconButton
 import com.example.ui.components.NeuInsetWell
 import com.example.ui.components.NeuPillBadge
 import com.example.ui.components.NeuProgressBar
@@ -384,6 +389,234 @@ fun PropertiesDialog(
 }
 
 @Composable
+fun FolderInfoDialog(
+    entry: FileEntry,
+    stats: FolderInfoStats?,
+    onRefresh: () -> Unit,
+    onCopyPath: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val s = stats ?: FolderInfoStats(isCalculating = true)
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .neumorphicRaised(cornerRadius = 26.dp, elevation = 10.dp)
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FileTypeBadge(name = entry.name, isDirectory = true, size = 48.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = entry.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = InkPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Folder info",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSecondary,
+                        )
+                        if (s.isCalculating) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = SkyPrimary,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = "Scanning…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SkyPrimaryDeep,
+                            )
+                        } else {
+                            NeuPillBadge(text = "EXACT")
+                        }
+                    }
+                }
+                NeuIconButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.cd_refresh),
+                    onClick = onRefresh,
+                    tint = SkyPrimaryDeep,
+                    visualSize = 36.dp,
+                    modifier = Modifier.testTag("folder_info_refresh_button"),
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Hero exact GB.00 size card
+                NeuInsetWell(
+                    cornerRadius = 18.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("folder_info_size_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "Total Folder Size",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = InkSecondary,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = FormatUtils.formatGigabytes(s.totalBytes),
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = SkyPrimaryDeep,
+                            modifier = Modifier.testTag("folder_info_gb_text"),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${FormatUtils.formatBytes(s.totalBytes)} · ${FormatUtils.formatCount(s.totalBytes)} bytes",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
+                            color = InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // Exact recursive Files & Folders tiles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    NeuInsetWell(
+                        cornerRadius = 16.dp,
+                        contentPadding = PaddingValues(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("folder_info_files_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "Exact Files",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkSecondary,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = FormatUtils.formatCount(s.totalFiles),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = InkPrimary,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "inside total",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkMuted,
+                            )
+                        }
+                    }
+                    NeuInsetWell(
+                        cornerRadius = 16.dp,
+                        contentPadding = PaddingValues(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("folder_info_folders_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "Exact Folders",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkSecondary,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = FormatUtils.formatCount(s.totalFolders),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = InkPrimary,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "inside total",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkMuted,
+                            )
+                        }
+                    }
+                }
+
+                // Breakdown details
+                NeuInsetWell(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PropertyRow(
+                            "Direct items",
+                            "${FormatUtils.formatCount(s.directFolders)} folders · ${FormatUtils.formatCount(s.directFiles)} files",
+                        )
+                        if (s.hiddenFiles > 0L || s.hiddenFolders > 0L) {
+                            PropertyRow(
+                                "Hidden",
+                                "${FormatUtils.formatCount(s.hiddenFolders)} folders · ${FormatUtils.formatCount(s.hiddenFiles)} files",
+                            )
+                        }
+                        PropertyRow("Total items", FormatUtils.formatCount(s.totalItems))
+                        PropertyRow("Modified", FormatUtils.formatDateTime(entry.lastModifiedMillis))
+                        PropertyRow(
+                            "Access",
+                            buildString {
+                                append(if (entry.canRead) "Read" else "No read")
+                                append(" · ")
+                                append(if (entry.canWrite) "Write" else "Read-only")
+                            },
+                        )
+                        PropertyRow("Path", entry.pathOrUri)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                NeuSoftButton(
+                    text = "Copy path",
+                    icon = Icons.Rounded.ContentCopy,
+                    onClick = { onCopyPath(entry.pathOrUri) },
+                    modifier = Modifier.weight(1f),
+                )
+                NeuSkyButton(
+                    text = stringResource(R.string.close),
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("folder_info_close_button"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PropertyRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Text(
@@ -533,6 +766,7 @@ fun FileActionSheet(
     onMove: () -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit,
+    onGetInfo: () -> Unit,
     onProperties: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -566,6 +800,16 @@ fun FileActionSheet(
 
             SheetActionItem(Icons.Rounded.FolderOpen, if (entry.isDirectory) "Open folder" else "Read in Skylem") {
                 onDismiss(); onOpen()
+            }
+            if (entry.isDirectory) {
+                SheetActionItem(
+                    icon = Icons.Rounded.Info,
+                    label = stringResource(R.string.get_info),
+                    tint = SkyPrimaryDeep,
+                    testTag = "action_get_info",
+                ) {
+                    onDismiss(); onGetInfo()
+                }
             }
             SheetActionItem(
                 if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
@@ -605,11 +849,13 @@ private fun SheetActionItem(
     icon: ImageVector,
     label: String,
     tint: Color = InkPrimary,
+    testTag: String? = null,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .minimumInteractiveComponentSize()
             .height(50.dp)
             .clip(RoundedCornerShape(14.dp))

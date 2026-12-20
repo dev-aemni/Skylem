@@ -28,6 +28,12 @@ object FormatUtils {
         return "${sizeFormat.format(tb)} TB"
     }
 
+    /** Formats a byte count strictly as "X.XX GB" (e.g. "0.00 GB", "4.82 GB"). */
+    fun formatGigabytes(bytes: Long): String {
+        val gb = bytes.coerceAtLeast(0L).toDouble() / (1024.0 * 1024.0 * 1024.0)
+        return String.format(Locale.US, "%.2f GB", gb)
+    }
+
     fun formatCount(value: Long): String = countFormat.format(value)
 
     fun formatCount(value: Int): String = countFormat.format(value)
